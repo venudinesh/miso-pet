@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Thin launcher. Sets DOTNET_STARTUP_HOOKS for one child process only, then
+    starts the NotchPixel shell from its own folder. Nothing is written to the
+    machine environment, so no other .NET application is affected.
+
+    Published self-contained as a single file: the launcher is the thing the user
+    double-clicks, so it must not depend on a shared runtime being installed.
+    The shell it starts brings its own runtime either way.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Miso</AssemblyName>
+    <RootNamespace>Miso.Launcher</RootNamespace>
+    <Version>1.0.4</Version>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The cat, so the shortcut and the taskbar both carry it. -->
+    <ApplicationIcon>..\src\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+</Project>

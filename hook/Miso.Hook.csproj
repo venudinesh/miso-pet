@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Startup hook that runs the pet inside the NotchPixel shell process.
+
+    Loaded through DOTNET_STARTUP_HOOKS. The CLR calls StartupHook.Initialize()
+    before NotchPixel's Main, on the shell's own thread. From there a dedicated
+    STA thread is started with its own Dispatcher and the pet window lives there,
+    so the pet never touches NotchPixel's Application object.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Miso.Hook</AssemblyName>
+    <RootNamespace>Miso.Hook</RootNamespace>
+    <Version>1.0.4</Version>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- The hook is loaded by name into a host that already has WPF; nothing else
+         should be pulled in beside it. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="launcher\**" />
+    <None Remove="launcher\**" />
+    <Content Remove="launcher\**" />
+    <EmbeddedResource Remove="launcher\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\Miso.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- wwwroot rides beside the hook so a hosted install is self-contained. -->
+    <Content Include="..\wwwroot\**\*" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

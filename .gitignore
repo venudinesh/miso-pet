@@ -1,0 +1,54 @@
+# Build products
+bin/
+obj/
+publish/
+dist/
+out/
+out-launcher/
+launcher-stage/
+setup-stage/
+shell-stage/
+patch-stage/
+
+# The setup executable embeds these zips; build.ps1 makes them and deletes them
+setup/payload.zip
+setup/shell.zip
+payload/
+shell.zip
+
+# Installed trees and scratch targets — these hold a real NotchPixel install,
+# the patched shell DLL and its .orig backup, and the user's own settings.
+NotchPixel_patched/
+_setuptest/
+*.orig.dll
+NotchPixel.dll.orig
+*.removing
+
+# Local state the app writes while running
+settings.json
+store.json
+host.log
+*.log
+
+# Tools and editors
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+*.swp
+
+# Release staging
+rel/
+*.sha256
+
+# Secrets — never commit these
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+secrets.json
+appsettings.*.json
