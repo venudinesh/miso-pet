@@ -120,7 +120,10 @@ public partial class PetWindow : Window
     private bool _room;                               // hosted: the room window is up
     private bool _roomIntent;                         // tray (or onboarding) asked for the room
     private long _roomIntentAt;                       // when the ask landed, for the settle window
+    private long _roomOpenedAt;                       // when the room last opened, for the Deactivated settle
     private NotchBadge? _badge;                       // hosted: cat face in the shell's notch
+    private Rect _badgeLocal;                         // badge slot, pet-window coords (click-away guard)
+    private bool _wasDown;                            // left button edge tracking for click-away
     private readonly bool _badgeAlways =            // PET_BADGE_ALWAYS: pin the target, for tests
         Environment.GetEnvironmentVariable("PET_BADGE_ALWAYS") == "1";
     private string _rgnKey = "";                      // last installed region, device px
@@ -181,13 +184,18 @@ public partial class PetWindow : Window
         // The hosted room behaves like a popover: clicking anywhere else on the
         // desktop dismisses it. Hover cannot do it — the pointer is not over the
         // window, which is the whole reason it is a room and not a hover panel.
+        // The click that opens the room lands on the badge/pill, which takes
+        // activation first; the room's own Activate() then fires a Deactivated
+        // for the window it just lost. Dismissing on that would close the room
+        // in the same breath it opened, so only a deactivation that arrives
+        // after the room has settled (and while the pointer is off it) closes.
         Deactivated += (_, _) =>
         {
-            if (PetHost.Hosted && _room)
-            {
-                Trace.WriteLine("[room] deactivated");
-                CloseRoom();
-            }
+            if (!PetHost.Hosted || !_room) return;
+            if (Environment.TickCount64 - _roomOpenedAt < 800) return;
+
+            Trace.WriteLine("[room] deactivated");
+            CloseRoom();
         };
 
         Windows.Attach(this);
@@ -346,12 +354,47 @@ public partial class PetWindow : Window
         // drawn slot for as long as the shell keeps drawing the row.
         if (_badge is not null) SyncBadge();
 
-        // Hosted at home, NotchPixel's notch is the only pet surface on screen.
-        // Feeding the page pointer positions here would run its hover FSM,
-        // which asks for the compact pill — a second notch painted on top of
-        // the shell's. Cursor events reach the page only while the room is up
-        // or the cat is out walking the desktop.
-        if (PetHost.Hosted && !_room && !_roam) return;
+        // The cursor stream is the only way the page learns the pointer is
+        // near the top edge: its hover FSM, peek pill and roam controller all
+        // read it. Gating it off at home starved those paths entirely — hover
+        // never expanded, clicks on the strip did nothing, and the room could
+        // only open from the tray/badge. The stream runs in every state;
+        // what keeps a second notch off the shell's pill is the window
+        // region (empty at home), not silence.
+        if (PetHost.Hosted && !_room && !_roam)
+        {
+            // At home the page still needs the pointer: hover peeks the pill,
+            // a click on it opens the room, and the roam controller watches
+            // the cursor. No region work here — the empty at-home region is
+            // what keeps this window inert; the stream just keeps the page
+            // honest. The left button is tracked too, because the click that
+            // opens the room lands while this pump owns the tick, and the
+            // click-away edge detector below needs the press counted.
+            if (!GetCursorPos(out var hp)) return;
+            Point hlocal;
+            try { hlocal = PointFromScreen(new Point(hp.X, hp.Y)); }
+            catch (InvalidOperationException) { return; }
+
+            bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+            // A fresh press on the published pill is an ask: opening the
+            // room is BeginRoomIntent's job via the tray/badge, and a pill
+            // click goes through the page FSM instead. Either way the room
+            // may only grow when the page itself draws it expanded, which
+            // SyncHostedRoom checks on the next rect publish.
+            if (down && !_wasDown && HitsAny(hlocal))
+                _roomIntent = true;
+            _wasDown = down;
+            _leftDown = down;
+
+            _bridge.Emit("cursor", new
+            {
+                x    = Math.Round(hlocal.X, 2),
+                y    = Math.Round(hlocal.Y, 2),
+                drag = down
+            });
+            return;
+        }
 
         if (!GetCursorPos(out var p)) return;
 
@@ -384,6 +427,16 @@ public partial class PetWindow : Window
         // in place and swallow every click on the desktop, so it is only
         // honoured while the button is actually held.
         _leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+        // Click-away closes the hosted room. Deactivated alone is not
+        // enough: the room window carries WS_EX_NOACTIVATE, so a click on
+        // the desktop does not reliably take activation away from it. A
+        // fresh button-down outside every published rect (and outside the
+        // notch badge, whose own click toggles the room) puts the room
+        // away on the spot.
+        if (_room && _leftDown && !_wasDown && !HitsAny(local) && !BadgeHits(local))
+            CloseRoom();
+        _wasDown = _leftDown;
 
         SetClickThrough(!HitsAny(local));
 
@@ -453,6 +506,13 @@ public partial class PetWindow : Window
 
         return false;
     }
+
+    /// <summary>True when the point is on the notch badge slot. That click is
+    /// the badge's own toggle, never a click-away.</summary>
+    private bool BadgeHits(Point local) =>
+        _badgeLocal.Width > 0 &&
+        local.X >= _badgeLocal.Left - 4 && local.X <= _badgeLocal.Right + 4 &&
+        local.Y >= _badgeLocal.Top - 4 && local.Y <= _badgeLocal.Bottom + 4;
 
     /// <summary>
     /// Turn mouse transparency on or off for the whole window. On means the
@@ -924,6 +984,7 @@ public partial class PetWindow : Window
 
         _roam = false;
         _room = true;
+        _roomOpenedAt = Environment.TickCount64;
 
         Trace.WriteLine($"[room] open {Left},{Top} {Width}x{Height}");
         UpdateWindowRegion();
@@ -986,11 +1047,20 @@ public partial class PetWindow : Window
         // room's box instead of dropping the ask on that first look.
         const long settleMs = 1500;
 
+        // First run: a fresh install has no saved cat, so onboarding is the
+        // only surface a new user has and the room grows for it without an
+        // ask. After that, the page drawing the expanded room IS the ask —
+        // a pill click, a tray Open, the badge — because hosted the page
+        // only reaches expanded through fsm.open(), which nothing calls on
+        // its own. Collapsing is the page's mouseLeft/close path reporting
+        // the compact pill again, and the window follows it down.
+        bool onboarding = !Bridge.Onboarded;
+
         if (!IslandExpanded())
         {
-            if (!_room && Environment.TickCount64 - _roomIntentAt < settleMs) return;
+            if (!_room && _roomIntent && Environment.TickCount64 - _roomIntentAt < settleMs) return;
 
-            if (!_room && !_roomIntent) return;
+            if (!_room) return;
 
             Trace.WriteLine("[room] collapsed");
             _room = false;
@@ -999,18 +1069,9 @@ public partial class PetWindow : Window
             return;
         }
 
-        if (!_roomIntent)
-        {
-            if (!_room) return;
-
-            Trace.WriteLine("[room] collapsed");
-            _room = false;
-            ResizeCentered(184, 24);
-            return;
-        }
-
         if (_room) return;
 
+        if (_roomIntent || onboarding) _roomIntentAt = Environment.TickCount64;
         ShowRoom();
     }
 
@@ -1045,7 +1106,13 @@ public partial class PetWindow : Window
                     (NotchBadge.RowVisible || _badgeAlways);
 
         if (live)
+        {
             _badge.PlaceOverSlot(PetBridge.OffsetX, PetBridge.SlotCentreY, PetBridge.IconSize);
+
+            // Remember the slot in pet-window coordinates so Pump's
+            // click-away can tell a badge toggle apart from a dismiss.
+            _badgeLocal = new Rect(_badge.Left - Left, _badge.Top - Top, _badge.Width, _badge.Height);
+        }
 
         _badge.SetWanted(live);
     }

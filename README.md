@@ -71,9 +71,13 @@ the bar. The icon row opens, and the cat is the last icon in it.
 | Do this | What happens |
 | --- | --- |
 | Click his icon in the notch row | Opens his room |
+| Click anywhere outside the room | Room closes |
+| Plate button, top-right of the room | Feeds him |
+| Coin field beside his coins in the room | Type an amount, Enter or Set |
 | Click the cat in the room | He purrs |
 | Drag the cat around the room | He gets picked up, and drops with a little weight |
-| Gear icon | Settings — sound, start with Windows, About |
+| Gear icon | Settings — Cat (click his name to edit it), Desktop (Quit Miso lives here), Sound (Play/Pause music button), Island, About |
+| Settings → Sound | Play/Pause music button; there is no live-weather setting any more |
 | Let him out from the room or the tray | He walks the desktop |
 | Tray icon → menu | Room, let him out, focus timer, album, music, settings, quit |
 | Double-click the tray icon | Opens / closes the room |

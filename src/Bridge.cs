@@ -467,6 +467,22 @@ public sealed class Bridge
                 Num(status, "energy"),
                 Num(status, "health"));
 
+            // The page's life state, for the pill's animation: pose, mood,
+            // errand, face, place, facing, whether it is looking at you, toy
+            // and zoomies. Older pages omit these; SetLife keeps the last.
+            PetBridge.SetLife(
+                Str(status, "pose"),
+                Str(status, "mood"),
+                Str(status, "errand"),
+                Str(status, "face"),
+                Flag(status, "isSleeping"),
+                Flag(status, "isDead"),
+                Num(status, "place"),
+                Flag(status, "facingRight"),
+                Flag(status, "looking"),
+                Str(status, "toy"),
+                Num(status, "zooming") != 0);
+
             PetBridge.SetOut(Flag(status, "out"));
         }
         catch (Exception ex)

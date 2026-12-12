@@ -21,19 +21,37 @@ this repository, that fact travels with it.
 
 ### Locally modified frontend files
 
-Three files are the original assets with additions, not byte-identical copies:
+Eight files are the original assets with additions, not byte-identical copies:
 
 ```
-wwwroot/assets/settings-BBs2rFPV.js    close button in the header, coin amount editor
-wwwroot/assets/main-6QRCV5QV.js        bubble union box published through set_hit_rects
+wwwroot/assets/settings-BBs2rFPV.js    close button in the header, coin amount editor,
+                                       click-to-edit cat name, Play/Pause music button,
+                                       Quit row on the Desktop tab, weather group and
+                                       shell-monitor row removed
+wwwroot/assets/main-6QRCV5QV.js        bubble union box published through set_hit_rects,
+                                       feed button and coin editor in the room header,
+                                       break-reminder popup disabled, onboarding city
+                                       step removed, drag pointer capture
 wwwroot/assets/settings-B5LJkrW3.css   styles for the added controls
+wwwroot/assets/main-B5e5eJiZ.css       styles for the feed button and coin editor
+wwwroot/assets/icons-DlR62MjH.js       stat-drain default 12 h, death grace x10,
+                                       live-weather getter forced off
+wwwroot/assets/art-DfXUYlhy.js         duplicate purr on desktop pet removed
 ```
 
 The additions are limited to: a close button that calls the existing
 `hide_window` command, a number input plus Set button beside the coin display
 that writes the wallet through the page's own store, a Quit row in the About
 tab that calls `quit_app`, and a bubble union box published through the existing
-`set_hit_rects` path so the window region covers the speech bubble.
+`set_hit_rects` path so the window region covers the speech bubble. The 1.0.5
+pass adds the room-header feed button (`life.request("eat")`), the click-to-edit
+coin field and cat-name field (both write through the page's own store), a
+Play/Pause music button on the Sound tab (writes `musicOn` to the store), a Quit
+row on the Desktop tab, removal of the live-weather settings group and the
+onboarding city step, a 12-hour stat-drain default with a tenfold death grace,
+and pointer capture so a dragged cat follows the hand outside the window. The
+native host also repairs a dead save and seeds the slow drain at load
+(`src/Store.cs`).
 
 The three `wwwroot/*.html` files carry one further change: their `<title>` names
 this product rather than the original one, because the window title is what the

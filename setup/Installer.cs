@@ -54,6 +54,14 @@ internal static class Installer
         "Miso.ShellPatch.exe",
     };
 
+    // The shell's patched deps.json (Miso.Core + Miso.Hook in its graph).
+    // Without it a bare NotchPixel.exe launch has no hook resolver and every
+    // frame pass throws FileNotFound for Miso.Core. Shipped in the payload
+    // as NotchPixel.deps.json; installed beside the shell's own file with
+    // the original kept as .bak.
+    private const string DepsFile = "NotchPixel.deps.json";
+    private const string DepsBackup = "NotchPixel.deps.json.bak";
+
     // Older builds shipped the launcher as a framework-dependent trio. Leaving
     // them behind lets the apphost pick the stale managed copy instead of the
     // bundled one.
@@ -320,6 +328,28 @@ internal static class Installer
         if (Directory.Exists(wwwTo)) Directory.Delete(wwwTo, recursive: true);
         CopyTree(wwwFrom, wwwTo, _ => { });
         log($"  wwwroot\\ ({CountFiles(wwwTo)} files)");
+
+        // The shell's deps graph, with the pet in it. See DepsFile above.
+        var depsFrom = Path.Combine(payload, DepsFile);
+        if (File.Exists(depsFrom))
+        {
+            var depsTo = Path.Combine(target, DepsFile);
+            try
+            {
+                if (File.Exists(depsTo) && !File.Exists(Path.Combine(target, DepsBackup)))
+                    File.Copy(depsTo, Path.Combine(target, DepsBackup));
+                File.Copy(depsFrom, depsTo, overwrite: true);
+                log($"  {DepsFile} (Miso.Core + Miso.Hook added)");
+            }
+            catch (Exception ex)
+            {
+                log($"  could not install {DepsFile}: {ex.Message}");
+            }
+        }
+        else
+        {
+            log("  deps: payload has no patched deps.json; bare shell launches will fail to load Miso.Core");
+        }
 
         // The shell must not be running: its assemblies are loaded and the
         // patcher rewrites NotchPixel.dll on disk. StopShell above handled it.

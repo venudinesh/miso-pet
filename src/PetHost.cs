@@ -150,14 +150,79 @@ public static class PetHost
             var logDir = DataDir;
             Directory.CreateDirectory(logDir);
 
-            var listener = new TextWriterTraceListener(Path.Combine(logDir, "pet.log"));
+            var logPath = Path.Combine(logDir, "pet.log");
+
+            // The trace logs every page command, publish_status included, so
+            // an append-only file grows without bound. Rotate mid-session
+            // as well as at startup: a 10 MB cap with two generations kept
+            // (pet.log, pet.log.old), whatever the run length.
+            try
+            {
+                RotateLog(logPath);
+            }
+            catch (Exception)
+            {
+                // Rotation is housekeeping; a locked log still boots.
+            }
+
+            var listener = new TextWriterTraceListener(logPath);
             Trace.Listeners.Add(listener);
             Trace.AutoFlush = true;
+            _logListener = listener;
+            _logPath = logPath;
+            _logTimer = new System.Threading.Timer(_ => RotateLog(logPath), null,
+                TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
             Trace.WriteLine($"--- start {DateTime.Now:O} hosted={Hosted} autostart={Autostarted} ---");
         }
         catch (Exception)
         {
             // Logging is diagnostic only; never block startup on it.
+        }
+    }
+
+    private static System.Diagnostics.TextWriterTraceListener? _logListener;
+    private static string? _logPath;
+    private static System.Threading.Timer? _logTimer;
+    private static readonly object _rotateGate = new();
+
+    /// <summary>
+    /// Keep at most two generations: pet.log rotates to pet.log.old past
+    /// 10 MB. Runs from the startup path and from a 5-minute timer, so a
+    /// long session cannot grow the file without bound. The listener is
+    /// flushed and detached around the move, then re-attached on the
+    /// fresh file, so no write lands in the old generation.
+    /// </summary>
+    private static void RotateLog(string logPath)
+    {
+        lock (_rotateGate)
+        {
+            try
+            {
+                var info = new FileInfo(logPath);
+                if (!info.Exists || info.Length <= 10 * 1024 * 1024) return;
+
+                var old = logPath + ".old";
+
+                if (_logListener is not null)
+                {
+                    Trace.Listeners.Remove(_logListener);
+                    _logListener.Flush();
+                    _logListener.Dispose();
+                    _logListener = null;
+                }
+
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(logPath, old);
+
+                _logListener = new System.Diagnostics.TextWriterTraceListener(logPath);
+                Trace.Listeners.Add(_logListener);
+                Trace.AutoFlush = true;
+                Trace.WriteLine($"--- rotated {DateTime.Now:O} ---");
+            }
+            catch (Exception)
+            {
+                // A locked log keeps writing to the current generation.
+            }
         }
     }
 

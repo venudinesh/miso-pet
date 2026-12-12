@@ -78,6 +78,47 @@ if ([System.IO.Path]::GetFullPath($wwwSource) -ne [System.IO.Path]::GetFullPath(
 }
 Write-Host ("  wwwroot\  ({0} files)" -f (Get-ChildItem $wwwTarget -Recurse -File).Count)
 
+# ---------------------------------------------------------------- deps
+#
+# The shell is a self-contained app whose assembly list comes from
+# NotchPixel.deps.json. Without the pet's entries there, a launch that skips
+# the launcher (Run key aimed at NotchPixel.exe, a bare double-click) has no
+# hook to resolve Miso.Core and every frame pass throws FileNotFound —
+# the "Miso hit a problem" dialog. The shipped deps.json carries Miso.Core
+# and Miso.Hook in the win-x64 target so the shell binds the pet either way;
+# the hook's Resolving handler stays as the belt for the launcher path.
+$depsTarget = Join-Path $Target 'NotchPixel.deps.json'
+$depsSource = Join-Path $source 'NotchPixel.deps.json'
+if (Test-Path $depsSource) {
+    if (-not (Test-Path "$depsTarget.bak")) {
+        Copy-Item $depsTarget "$depsTarget.bak" -Force
+    }
+    Copy-Item $depsSource $depsTarget -Force
+    Write-Host '  NotchPixel.deps.json (Miso.Core + Miso.Hook added)'
+}
+else {
+    Write-Host '  deps: no patched NotchPixel.deps.json in payload; bare NotchPixel.exe launches will fail to load Miso.Core'
+}
+
+# The login entry must start the launcher, never the shell directly: only
+# the launcher puts DOTNET_STARTUP_HOOKS in the child's environment. An
+# existing bare-shell entry is retargeted at Miso.exe.
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+try {
+    $run = Get-ItemProperty $runKey -ErrorAction SilentlyContinue
+    $bareShell = '"{0}\NotchPixel.exe"' -f $Target
+    if ($run -and $run.NotchPixel -eq $bareShell) {
+        Set-ItemProperty $runKey -Name 'NotchPixel' -Value ('"{0}\Miso.exe" --autostart' -f $Target)
+        Write-Host '  autostart: retargeted Run\NotchPixel at Miso.exe (bare shell launch cannot load the pet)'
+    }
+    elseif ($run -and $run.Miso) {
+        Write-Host "  autostart: $($run.Miso)"
+    }
+}
+catch {
+    Write-Host "  autostart: could not inspect Run key ($($_.Exception.Message))"
+}
+
 # ---------------------------------------------------------------- the row
 #
 # The cat lives in NotchPixel's own expanded icon row. The shell's row renderer

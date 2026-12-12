@@ -15,8 +15,10 @@ namespace Miso;
 /// opaque windows, unlike the transparent island.
 ///
 /// Sizes come from the reference binary measured at 125 % scale:
-///   settings  574 x 758 device px  ->  459 x 606 DIP
-///   album     494 x 758 device px  ->  395 x 606 DIP
+///   settings  574 x 758 device px
+///   album     494 x 758 device px
+/// Shipped at their device sizes (see Windows.cs for why settings is not
+/// shrunk to DIP).
 ///
 /// The page paints its own background (settings: #000, album: a paper
 /// gradient), so the window itself carries no chrome.

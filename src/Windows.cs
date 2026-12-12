@@ -19,14 +19,19 @@ internal static class Windows
 
     public static void Attach(PetWindow main) => _main = main;
 
-    /// <summary>show_settings({ tab }) — 459 x 606 DIP, measured from the reference.</summary>
+    /// <summary>show_settings({ tab }) — 574 x 758 DIP. The reference window
+    /// measures 574 x 758 device px at 125% scale, which is 459 x 606 DIP;
+    /// shipped at its device size instead, because at 459 DIP the header's
+    /// close button falls off the right edge (136px portrait + title block +
+    /// 26px button + padding exceeds the content width). 574 DIP keeps the
+    /// whole header on screen at any display scale.</summary>
     public static object? ShowSettings(string? tab)
     {
         if (_main is null) return null;
 
         try
         {
-            _settings ??= new AuxWindow(_main, "settings.html", 459, 606, "Miso Settings");
+            _settings ??= new AuxWindow(_main, "settings.html", 574, 758, "Miso Settings");
 
             _settings.Reveal(tab);
         }

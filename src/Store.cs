@@ -37,21 +37,86 @@ public sealed class Store
 
     private void Load()
     {
-        if (!File.Exists(_path)) return;
+        // A fresh install has no file at all. RepairLife still has to run:
+        // it seeds the 12-hour drain and forces live weather off, and on an
+        // empty store those seeds are the whole point — the page's own
+        // defaults are the old fast drain and weather on.
+        if (!File.Exists(_path))
+        {
+            RepairLife();
+            return;
+        }
 
         try
         {
             var text = File.ReadAllText(_path);
-            if (string.IsNullOrWhiteSpace(text)) return;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                RepairLife();
+                return;
+            }
 
             if (JsonNode.Parse(text) is JsonObject obj)
                 foreach (var kv in obj)
                     _root[kv.Key] = kv.Value?.DeepClone();
+
+            RepairLife();
         }
         catch (JsonException)
         {
             // Corrupt file: start clean rather than refuse to boot.
             _root.Clear();
+            RepairLife();
+        }
+    }
+
+    /// <summary>
+    /// The 1.0.5 fixes, applied once at load so an existing save is repaired
+    /// instead of carried forward broken:
+    ///   - a cat that died on the old 30-minute drain comes back alive with
+    ///     starter stats (the album keeps its farewell pages; nothing else
+    ///     in the save is touched);
+    ///   - the stat drain defaults to 12 hours for a full bar, and live
+    ///     weather is off. Both apply only when the save has no value of
+    ///     its own, so a user's own settings choices stand.
+    /// </summary>
+    private void RepairLife()
+    {
+        try
+        {
+            bool changed = false;
+
+            if (_root["petLife.v1"] is JsonObject life &&
+                life["isDead"] is JsonValue dead && dead.TryGetValue<bool>(out var isDead) && isDead)
+            {
+                life["isDead"] = false;
+                life["hunger"] = 40;
+                life["happiness"] = 70;
+                life["energy"] = 80;
+                life["health"] = 100;
+                life["poops"] = 0;
+                life["isSleeping"] = false;
+                changed = true;
+            }
+
+            if (_root["statDrainSeconds"] is null)
+            {
+                _root["statDrainSeconds"] = 43200;
+                changed = true;
+            }
+
+            if (_root["liveWeather"] is not JsonValue weather ||
+                !weather.TryGetValue<bool>(out var live) || live)
+            {
+                _root["liveWeather"] = false;
+                changed = true;
+            }
+
+            if (changed) Save();
+        }
+        catch (Exception)
+        {
+            // A save that cannot be repaired still boots; the page defaults apply.
         }
     }
 

@@ -297,6 +297,44 @@ Console.Error.WriteLine("unknown mode");
 return 1;
 internal static class Patcher
 {
+    /// <summary>
+    /// The Miso.Core version to stamp into the shell's assembly reference.
+    /// Read from the shipped Miso.Core.dll beside this patcher (or the folder
+    /// being patched), never hand-written: a stale stamp (1.0.4 against a
+    /// 1.0.5 core) failed every frame pass with FileNotFound, because .NET
+    /// does not roll a lower reference up to a higher assembly. Falls back
+    /// to this patcher's own version when no core is beside it (standalone
+    /// patch runs during development).
+    /// </summary>
+    private static Version CoreVersion(string inputPath)
+    {
+        foreach (var dir in new[]
+                 {
+                     AppContext.BaseDirectory,
+                     Path.GetDirectoryName(Path.GetFullPath(inputPath)) ?? "",
+                     Path.GetDirectoryName(Path.GetFullPath(
+                         Environment.ProcessPath ?? "")) ?? "",
+                 })
+        {
+            if (string.IsNullOrEmpty(dir)) continue;
+            var candidate = Path.Combine(dir, "Miso.Core.dll");
+            if (!File.Exists(candidate)) continue;
+
+            try
+            {
+                using var coreMod = ModuleDefMD.Load(candidate);
+                if (coreMod.Assembly?.Version is { } v) return v;
+            }
+            catch
+            {
+                // Not a readable core assembly; try the next folder.
+            }
+        }
+
+        var own = typeof(Patcher).Assembly.GetName().Version;
+        return own is { } ver ? new Version(ver.Major, ver.Minor, ver.Build, ver.Revision) : new Version(1, 0, 0, 0);
+    }
+
     public static int Run(string input, string output)
     {
         using var mod = ModuleDefMD.Load(input);
@@ -423,7 +461,12 @@ internal static class Patcher
             r.Name == "get_MidX" && r.DeclaringType != null && r.DeclaringType.Name == "SKRect")
             ?? throw new InvalidOperationException("SKRect.get_MidX not referenced");
 
-        var coreAsm = new AssemblyRefUser("Miso.Core", new Version(1, 0, 4, 0));
+        // The stamped version is read from the shipped Miso.Core.dll itself
+        // (CoreVersion above), so it can never drift from the core the shell
+        // will actually load at paint time.
+        var coreVersion = CoreVersion(input);
+        var coreAsm = new AssemblyRefUser("Miso.Core", coreVersion);
+        Console.WriteLine($"core ref -> Miso.Core, Version={coreVersion}");
         var bridgeType = new TypeRefUser(mod, "Miso", "PetBridge", coreAsm);
         var drawSig = MethodSig.CreateStatic(mod.CorLibTypes.Void,
             canvasType,
@@ -985,6 +1028,19 @@ internal static class Installer
         File.Copy(original, dll, overwrite: true);
         File.Delete(original);
         Console.WriteLine($"restored -> {dll}");
+
+        // The patched deps.json (Miso.Core/Miso.Hook in the shell's graph)
+        // goes back to the shell's own file: leaving the pet's entries in
+        // an unpatched shell's manifest is harmless but untidy, and the
+        // .bak is the only copy of the original graph.
+        string deps = Path.Combine(folder, "NotchPixel.deps.json");
+        string depsBak = deps + ".bak";
+        if (File.Exists(depsBak))
+        {
+            File.Copy(depsBak, deps, overwrite: true);
+            Console.WriteLine($"restored -> {deps}");
+        }
+
         return 0;
     }
 }

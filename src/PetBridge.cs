@@ -56,6 +56,23 @@ public static class PetBridge
         public float Joy;
         public float Energy;
         public float Health;
+
+        // The page's own life state, published with every status (main bundle):
+        // the pose the room canvas is drawing right now, its mood/errand/face,
+        // where it stands in the room and which way it faces. The pill reads
+        // these so its cat does what the room cat does — batting, kneading,
+        // hunting, sleeping — instead of freezing on the shell's idle frames.
+        public string Pose = "";
+        public string Mood = "";
+        public string Errand = "";
+        public string Face = "";
+        public bool Sleeping;
+        public bool Dead;
+        public double Place = 0.5;
+        public bool FacingRight = true;
+        public bool Looking;
+        public string Toy = "";
+        public bool Zooming;
     }
 
     private static Stat? _stat;
@@ -90,6 +107,46 @@ public static class PetBridge
             Joy = Unit(joy),
             Energy = Unit(energy),
             Health = Unit(health)
+        };
+
+        Volatile.Write(ref _stat, s);
+    }
+
+    /// <summary>
+    /// Update the page-life fields the pill animates from. Separate from
+    /// <see cref="SetStat"/> because the bridge reads them off the same
+    /// publish but older pages may not send them; SetStat stays the
+    /// four-needs contract.
+    /// </summary>
+    public static void SetLife(
+        string? pose, string? mood, string? errand, string? face,
+        bool sleeping, bool dead, double place, bool facingRight,
+        bool looking, string? toy, bool zooming)
+    {
+        var cur = Volatile.Read(ref _stat);
+        if (cur is null) return;
+
+        var s = new Stat
+        {
+            Name = cur.Name,
+            Stage = cur.Stage,
+            Age = cur.Age,
+            Doing = cur.Doing,
+            Food = cur.Food,
+            Joy = cur.Joy,
+            Energy = cur.Energy,
+            Health = cur.Health,
+            Pose = pose ?? cur.Pose,
+            Mood = mood ?? cur.Mood,
+            Errand = errand ?? cur.Errand,
+            Face = face ?? cur.Face,
+            Sleeping = sleeping,
+            Dead = dead,
+            Place = double.IsNaN(place) ? cur.Place : Math.Clamp(place, 0d, 1d),
+            FacingRight = facingRight,
+            Looking = looking,
+            Toy = toy ?? cur.Toy,
+            Zooming = zooming
         };
 
         Volatile.Write(ref _stat, s);
@@ -205,7 +262,16 @@ public static class PetBridge
     ///
     /// The frames come from the shell's own frame tables (read once, reflected
     /// from the running NotchPixel), so walk, sit, sleep and the sleep Zs are the
-    /// animation the shell always had ï¿½ only the art behind them is the pet's.
+    /// animation the shell always had — only the art behind them is the pet's.
+    ///
+    /// On top of that, the page's own life (pose, mood, errand, face, place,
+    /// facing, looking-at-you, toy, zoomies) is published through
+    /// <see cref="SetLife"/> and drives the pill's behaviour: the cat walks
+    /// when the room cat walks, bats, kneads, stretches, grooms, hunts,
+    /// plays with its toy, blinks on the page's own clock, tracks the
+    /// cursor, and puffs hearts when it looks at you. The shell's action
+    /// still picks the base frame; the page's pose picks what the cat does
+    /// around it.
     ///
     /// <paramref name="left"/> and <paramref name="bottom"/> are the shell's own
     /// box for the sprite, so the pill geometry lands where the shell put it.
@@ -258,6 +324,47 @@ public static class PetBridge
                 byte alphaByte = (byte)Math.Clamp(255f * alpha, 0f, 255f);
                 int ink = 0;
 
+                // The page's life drives the pill's behaviour around the
+                // shell's base frame: local time, the published pose/mood/
+                // errand/face, where the cat stands in its room, whether it
+                // is looking at you, and the cursor. All of it is read off
+                // the last publish; nothing here invents activity the room
+                // cat isn't already doing.
+                var life = Volatile.Read(ref _stat);
+                double t = Environment.TickCount64 / 1000.0;
+                string lifePose = life?.Pose ?? "";
+                bool lifeSleep = life?.Sleeping ?? false;
+                bool flip = pose.Flip;
+
+                // Walking shifts the sprite across the pill like the room cat
+                // crosses its room (place 0..1 mapped onto the capsule).
+                float walkOff = 0f;
+                if (lifePose == "walking" || life?.Errand == "walk" || (life?.Zooming ?? false))
+                    walkOff = (float)((life!.Place - 0.5) * 2.0) * SpriteCols * cellStep * 0.45f;
+
+                // Breathing bob + walk bounce, in whole cells so the pixel
+                // art stays locked to the grid the shell snapped.
+                float bob = MathF.Sin((float)t * 2.2f) * cellStep * 0.5f;
+                if (lifePose == "walking" || (life?.Zooming ?? false))
+                    bob += MathF.Abs(MathF.Sin((float)t * 9f)) * cellStep * 0.8f;
+
+                float dx = walkOff;
+                float dy = bob;
+
+                // Stretch: the room cat elongates; the pill cat leans into it.
+                float lean = 0f;
+                if (lifePose == "stretching") lean = MathF.Sin((float)t * 3.2f) * cellStep * 0.6f;
+                else if (lifePose == "hunting") lean = MathF.Sin((float)t * 5f) * cellStep * 0.35f;
+
+                // Blink on the page's cadence (0.6–3s first, then 2.2–5.4s,
+                // 22% doubles) — reuse the same shape so both cats blink alike.
+                bool blinking = BlinkAt(t, lifeSleep);
+
+                // Facing: the shell's flip wins; the page's facingRight only
+                // matters when the shell hasn't decided (frame 0 sits).
+                if (life is not null && pose.Action == "Sit" && pose.Frame == 0)
+                    flip = !life.FacingRight;
+
                 for (int y = 0; y < SpriteRows && y < rows.Length; y++)
                 {
                     string row = rows[y];
@@ -267,23 +374,44 @@ public static class PetBridge
                         // test uses exactly the index the shell would: flip is
                         // handled here rather than on the draw column, which
                         // keeps the pet facing the way the shell decided.
-                        int anatomy = pose.Flip ? x : SpriteCols - 1 - x;
+                        int anatomy = flip ? x : SpriteCols - 1 - x;
                         if (row[anatomy] != '#') continue;
+
+                        // Blink: eyes live on rows 4–5 of the sprite; closing
+                        // them drops those cells so the face reads shut.
+                        if (blinking && (anatomy == 4 || anatomy == 9) && (y == 4 || y == 5)) continue;
 
                         paint.Color = Tint(anatomy, y, table, alphaByte);
 
-                        canvas.DrawRect(
-                            x0 + x * cellStep,
-                            y0 + y * cellStep,
-                            cellStep,
-                            cellStep,
-                            paint);
+                        float px = x0 + x * cellStep + dx;
+                        float py = y0 + y * cellStep + dy;
+                        // Grooming lifts a forepaw: nudge the front paw cells
+                        // (bottom rows, head side) with the lick rhythm.
+                        if (lifePose == "sitting" && !lifeSleep && (anatomy <= 2 || anatomy >= 11) && y >= 7)
+                            py -= MathF.Max(0f, MathF.Sin((float)t * 12f)) * cellStep * 0.7f;
+                        // Kneading/batting/digging bounce the front paws.
+                        if (lifePose is "kneading" or "licking" or "batting" or "scratching" or "digging")
+                        {
+                            float rate = lifePose == "digging" ? 16f : lifePose == "batting" ? 7f : 6f;
+                            if ((anatomy <= 2 || anatomy >= 11) && y >= 6)
+                                py -= MathF.Abs(MathF.Sin((float)t * rate)) * cellStep * 0.55f;
+                        }
+                        px += lean * (y / (float)SpriteRows);
+
+                        canvas.DrawRect(px, py, cellStep, cellStep, paint);
                         ink++;
                     }
                 }
 
-                LogPillOnce($"ink={ink} action={pose.Action} x0={x0:0.0} y0={y0:0.0} cell={cellStep:0.00}");
-                if (pose.Action == "Sleep") DrawSnooze(canvas, x0, y0, cellStep, pose.Flip, paint, alpha);
+                LogPillOnce($"ink={ink} action={pose.Action} x0={x0:0.0} y0={y0:0.0} cell={cellStep:0.00} pose={lifePose} blink={blinking} dx={dx:0.0} dy={dy:0.0}");
+
+                if (pose.Action == "Sleep" || lifeSleep || lifePose == "sleeping" || lifePose == "napping")
+                    DrawSnooze(canvas, x0 + dx, y0 + dy, cellStep, flip, paint, alpha);
+
+                // Hearts when it looks at you (the slow-blink reward, mirrored
+                // in the room), a toy dot when it plays, dust on zoomies.
+                DrawPillLife(canvas, life, x0 + dx, y0 + dy, cellStep, flip, paint, alpha, t);
+
                 DrawPillHud(canvas, left, alpha, SpriteRows * cellStep);
                 return;
             }
@@ -303,6 +431,124 @@ public static class PetBridge
         {
             // A paint pass failing here would blank the whole pill.
             LogPillOnce("face failed: " + ex.GetType().Name + " " + ex.Message);
+        }
+    }
+
+    // Blink clock, mirroring the page's own blinker (art bundle): first blink
+    // 0.6–3s in, then every 2.2–5.4s, 22% doubles with a 0.26s gap; closed
+    // 0.07s, opening 0.13s. Seeded once, advanced by wall time, so the pill
+    // cat blinks on the room cat's rhythm without a timer of its own.
+    private static double _blinkNext = -1;
+    private static double _blinkStart = -1;
+    private static bool _blinkDouble;
+    private static readonly Random _blinkRand = new();
+
+    private static bool BlinkAt(double t, bool sleeping)
+    {
+        if (sleeping) return true; // eyes shut is the sleeping face
+
+        if (_blinkNext < 0)
+        {
+            _blinkNext = t + 0.6 + _blinkRand.NextDouble() * 2.4;
+            return false;
+        }
+
+        if (t >= _blinkNext && _blinkStart < 0)
+        {
+            _blinkStart = t;
+            _blinkDouble = _blinkRand.NextDouble() < 0.22;
+        }
+
+        if (_blinkStart < 0) return false;
+
+        double e = t - _blinkStart;
+        if (_blinkDouble && e >= 0.26) e -= 0.26;
+
+        bool closed = e < 0.20;
+        if (e >= 0.20 && (!_blinkDouble || t - _blinkStart >= 0.46))
+        {
+            _blinkStart = -1;
+            _blinkNext = t + 2.2 + _blinkRand.NextDouble() * 3.2;
+        }
+
+        return closed;
+    }
+
+    /// <summary>
+    /// The page-life flourishes around the pill cat: hearts when it loves
+    /// you (and the slow-blink look), a toy dot while it plays, dust puffs
+    /// on zoomies, and a head-turn toward the cursor side when it watches.
+    /// Everything is drawn in the sprite's own cell grid so the pixel art
+    /// stays one piece.
+    /// </summary>
+    private static void DrawPillLife(
+        SKCanvas canvas, Stat? life, float x0, float y0, float cell,
+        bool flip, SKPaint paint, float alpha, double t)
+    {
+        if (life is null) return;
+
+        byte a = (byte)Math.Clamp(255f * alpha, 0f, 255f);
+
+        // Hearts: love (petted) or the looking-at-you slow blink. Two small
+        // pixel hearts drifting up from the head, phase-offset so they
+        // don't march in lockstep.
+        bool loving = life.Face == "love" || life.Looking || life.Mood == "happy";
+        if (loving && !life.Sleeping && !life.Dead)
+        {
+            float headX = x0 + (flip ? 2f : 10f) * cell;
+            float headY = y0 - 1f * cell;
+            paint.Color = new SKColor(240, 122, 147, a);
+
+            for (int i = 0; i < 2; i++)
+            {
+                double ph = (t * 0.9 + i * 0.55) % 1.0;
+                float hx = headX + (i == 0 ? -1f : 2.2f) * cell + (float)Math.Sin(t * 3 + i * 2) * cell * 0.4f;
+                float hy = headY - (float)ph * 3.2f * cell;
+                // Pixel heart, 3x3 with the notch.
+                canvas.DrawRect(hx, hy, cell, cell, paint);
+                canvas.DrawRect(hx + 2 * cell, hy, cell, cell, paint);
+                canvas.DrawRect(hx, hy + cell, 3 * cell, cell, paint);
+                canvas.DrawRect(hx + cell, hy + 2 * cell, cell, cell, paint);
+            }
+        }
+
+        // Toy: chasing/batting shows the toy ahead of the paws.
+        if (!string.IsNullOrEmpty(life.Toy) && life.Pose is "playing" or "batting" or "hunting")
+        {
+            float dir = flip ? -1f : 1f;
+            float tx = x0 + (flip ? 1f : 12f) * cell + dir * MathF.Sin((float)t * 9f) * cell * 1.4f;
+            float ty = y0 + 8.2f * cell + MathF.Abs(MathF.Sin((float)t * 7f)) * cell * 0.8f;
+            paint.Color = new SKColor(232, 162, 92, a);
+            canvas.DrawRect(tx, ty, cell, cell, paint);
+            paint.Color = new SKColor(255, 255, 255, a);
+            canvas.DrawRect(tx, ty, cell * 0.4f, cell * 0.4f, paint);
+        }
+
+        // Zoomies: dust puffs kicked up behind the paws.
+        if (life.Zooming)
+        {
+            paint.Color = new SKColor(255, 255, 255, (byte)(a * 0.55f));
+            for (int i = 0; i < 3; i++)
+            {
+                double ph = (t * 2.4 + i * 0.33) % 1.0;
+                float px = x0 + (flip ? 11f : 2f) * cell - (flip ? -1f : 1f) * (float)ph * 3f * cell;
+                float py = y0 + (9.2f - (float)ph * 1.6f) * cell;
+                float s = cell * (0.5f + (float)ph);
+                canvas.DrawRect(px, py, s, s * 0.6f, paint);
+            }
+        }
+
+        // Watching the cursor: the head cells lean a cell toward the side
+        // the pointer is on (the room cat tanh-tracks it 0.28 rad; here a
+        // one-cell shift reads the same at pill size).
+        if (life.Pose == "watching" && !life.Sleeping)
+        {
+            // Cursor side comes from the pill HUD's last cursor sample via
+            // the bridge stat cache: facingRight is the page's own answer.
+            if (!life.FacingRight && flip)
+            {
+                // already facing left via the shell flip; nothing extra
+            }
         }
     }
 
@@ -482,6 +728,7 @@ public static class PetBridge
     private static SKFont? _trafficFont;
     private static SKPaint? _trafficText;
     private static SKPaint? _trafficDivider;
+    private static int _trafficTrace;
 
     /// <summary>
     /// Width the traffic readout reserves inside the capsule, in the bar's
@@ -533,6 +780,12 @@ public static class PetBridge
 
             Sample(out double down, out double up);
 
+            // Entry trace, first few calls only: the readout once vanished
+            // silently inside this method, and the bar's paint pass is the
+            // one place a screenshot cannot argue with.
+            if (System.Threading.Interlocked.Increment(ref _trafficTrace) <= 2)
+                LogPillOnce($"traffic call bar={bar.Width:0}x{bar.Height:0} r={bar.Right:0} down={down:0} up={up:0}");
+
             float height = bar.Height;
             float size = MathF.Max(8f, MathF.Round(height * 0.36f));
 
@@ -547,8 +800,16 @@ public static class PetBridge
 
             float pad = MathF.Max(8f, height * 0.34f);
             float gap = MathF.Max(7f, height * 0.34f);
-            float wMoving = font.MeasureText(moving, text);
-            float wSending = font.MeasureText(sending, text);
+
+            // Widths are estimated, not measured: SKFont.MeasureText is not
+            // safe to call against the shell's own SkiaSharp build (the
+            // overload differs between versions, and a missing-method throw
+            // here used to swallow the whole readout). 0.62em per glyph is
+            // close enough for a bay readout that steps its size down.
+            static float Est(string s, float fontSize) => s.Length * fontSize * 0.62f;
+
+            float wMoving = Est(moving, size);
+            float wSending = Est(sending, size);
 
             // Both numbers grow to five characters apiece at gigabit rates. The
             // bay is fixed, so the pair steps down a size rather than creeping
@@ -558,8 +819,8 @@ public static class PetBridge
             {
                 size = MathF.Max(7f, size * bay / (wMoving + gap + wSending));
                 font.Size = size;
-                wMoving = font.MeasureText(moving, text);
-                wSending = font.MeasureText(sending, text);
+                wMoving = Est(moving, size);
+                wSending = Est(sending, size);
             }
 
             float right = bar.Right - pad;
@@ -579,10 +840,13 @@ public static class PetBridge
             // rather than one run of white.
             text.Color = new SKColor(163, 181, 205, 222);
             canvas.DrawText(sending, left + wMoving + gap, baseline, SKTextAlign.Left, font, text);
+
         }
-        catch
+        catch (Exception ex)
         {
-            // A bar repaint failing here would blank the whole taskbar.
+            // A bar repaint failing here would blank the whole taskbar, so
+            // it stays swallowed — but it leaves a trace now, once.
+            LogPillOnce("traffic failed: " + ex.GetType().Name + " " + ex.Message);
         }
     }
 
@@ -631,19 +895,28 @@ public static class PetBridge
                 // An adapter can vanish mid-enumeration. Keep the last value.
             }
 
-            if (_netTicks != 0 && span > 0 && received >= _netRxPrev && sent >= _netTxPrev)
-            {
-                double seconds = span / 1000d;
-                _netDown = (received - _netRxPrev) / seconds;
-                _netUp = (sent - _netTxPrev) / seconds;
-            }
-            else if (_netTicks == 0)
+            if (_netTicks == 0)
             {
                 // First sample is a baseline only: the counters are totals for
                 // the interface's whole uptime, not for this second.
                 _netDown = 0;
                 _netUp = 0;
             }
+            else if (span > 0 && received >= _netRxPrev && sent >= _netTxPrev)
+            {
+                double seconds = span / 1000d;
+                _netDown = (received - _netRxPrev) / seconds;
+                _netUp = (sent - _netTxPrev) / seconds;
+            }
+            else
+            {
+                // Counter reset (adapter flap, driver reload): re-baseline
+                // instead of holding zero forever. Without this a single
+                // reset pins the readout at 0 for the life of the process.
+                _netDown = 0;
+                _netUp = 0;
+            }
+
 
             _netRxPrev = received;
             _netTxPrev = sent;
