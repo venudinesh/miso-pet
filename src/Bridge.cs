@@ -53,6 +53,8 @@ public sealed class Bridge
         _shared ??= new Store(Path.Combine(DataDir(), "store.json"));
         _store = _shared;
 
+        ReconcileAutostart();
+
         Bus.Register(this);
 
         if (_self is null) Bus.Island = this;
@@ -610,14 +612,81 @@ public sealed class Bridge
 
     /// <summary>
     /// What Windows should start at login: the launcher sitting beside this
-    /// assembly, or this process if it is running somewhere else.
+    /// assembly, or this process when it is itself the pet launcher.
+    /// The shell is never a valid target: starting NotchPixel.exe directly
+    /// skips the startup hook, so the cat would not be there.
     /// </summary>
     private static string AutostartTarget()
     {
         var launcher = Path.Combine(AppContext.BaseDirectory, "Miso.exe");
         if (File.Exists(launcher)) return launcher;
 
-        return Environment.ProcessPath ?? string.Empty;
+        var self = Environment.ProcessPath ?? string.Empty;
+
+        return string.Equals(Path.GetFileName(self), "Miso.exe", StringComparison.OrdinalIgnoreCase)
+            ? self
+            : string.Empty;
+    }
+
+    private static bool _autostartReconciled;
+
+    /// <summary>
+    /// The store remembers the switch, Windows remembers the entry, and the
+    /// shell keeps an entry of its own aimed at itself. Once per process,
+    /// make the registry agree with the store: the toggle the page shows has
+    /// to be the thing that actually runs at login. A login entry the user
+    /// disabled in Task Manager is left disabled.
+    /// </summary>
+    private void ReconcileAutostart()
+    {
+        if (_autostartReconciled) return;
+        _autostartReconciled = true;
+
+        // Only the installed product owns the login entry. A standalone
+        // development run (Miso.exe out of a bin folder) must not retarget
+        // Windows to the build tree.
+        if (!PetHost.Hosted) return;
+
+        try
+        {
+            var on = _store.GetRaw("launchAtLogin") == "true";
+
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (key is null) return;
+
+            if (on)
+            {
+                var exe = AutostartTarget();
+                if (exe.Length == 0)
+                {
+                    Trace.WriteLine("[autostart] no launcher beside the pet; entry left alone");
+                    return;
+                }
+
+                var wanted = $"\"{exe}\" --autostart";
+
+                if (key.GetValue(RunName) is not string current ||
+                    !string.Equals(current, wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    key.SetValue(RunName, wanted);
+                    EnableInStartupList(RunName);
+                    Trace.WriteLine($"[autostart] wrote {wanted}");
+                }
+
+                // The shell's own entry starts a petless shell and races the
+                // launcher for the same single instance. One entry is enough.
+                DropForeignEntries(key);
+            }
+            else
+            {
+                key.DeleteValue(RunName, throwOnMissingValue: false);
+                ForgetInStartupList(RunName);
+            }
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[autostart] reconcile: {ex.Message}");
+        }
     }
 
     private object? SetAutostart(JsonElement a)
@@ -641,7 +710,7 @@ public sealed class Bridge
 
             key.SetValue(RunName, $"\"{exe}\" --autostart");
             DropLegacyEntries(key);
-            DropPlainShellEntry(key);
+            DropForeignEntries(key);
             EnableInStartupList(RunName);
         }
         else
@@ -672,7 +741,15 @@ public sealed class Bridge
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunName) is string s && s.Length > 0;
+            if (key?.GetValue(RunName) is not string s || s.Length == 0) return false;
+
+            // Task Manager and Windows Settings disable an entry by writing
+            // 03 beside it instead of deleting the value.
+            using var approved = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ApprovedKey);
+            if (approved?.GetValue(RunName) is byte[] blob && blob.Length > 0 && blob[0] == 3)
+                return false;
+
+            return true;
         }
         catch
         {
@@ -681,11 +758,11 @@ public sealed class Bridge
     }
 
     /// <summary>
-    /// Remove any existing entry that starts NotchPixel.exe itself from this
-    /// folder. Two login entries racing for one shell means whichever lands
-    /// first wins, and the petless one is faster.
+    /// Remove every other login entry that starts a program from this folder:
+    /// the shell itself (a petless shell, and the one the shell rewrites on
+    /// every launch) and a duplicate Miso.exe entry under an older name.
     /// </summary>
-    private static void DropPlainShellEntry(Microsoft.Win32.RegistryKey run)
+    private static void DropForeignEntries(Microsoft.Win32.RegistryKey run)
     {
         try
         {
@@ -699,7 +776,9 @@ public sealed class Bridge
                 var path = ExecutableIn(value);
                 if (path.Length == 0) continue;
 
-                if (!string.Equals(Path.GetFileName(path), "NotchPixel.exe", StringComparison.OrdinalIgnoreCase))
+                var exe = Path.GetFileName(path);
+                if (!string.Equals(exe, "NotchPixel.exe", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(exe, "Miso.exe", StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 if (!string.Equals(
@@ -709,6 +788,7 @@ public sealed class Bridge
                     continue;
 
                 run.DeleteValue(name, throwOnMissingValue: false);
+                ForgetInStartupList(name);
             }
         }
         catch

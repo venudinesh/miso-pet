@@ -30,8 +30,8 @@
           "runtimepack.Microsoft.NETCore.App.Runtime.win-x64": "10.0.14",
           "runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64": "10.0.14",
           "runtimepack.Microsoft.Windows.SDK.NET.Ref": "10.0.19041.57",
-          "Miso.Core": "1.0.5",
-          "Miso.Hook": "1.0.5"
+          "Miso.Core": "1.0.6",
+          "Miso.Hook": "1.0.6"
         },
         "runtime": {
           "NotchPixel.dll": {}
@@ -1347,19 +1347,19 @@
           }
         }
       },
-      "Miso.Core/1.0.5": {
+      "Miso.Core/1.0.6": {
         "runtime": {
           "Miso.Core.dll": {
-            "assemblyVersion": "1.0.5.0",
-            "fileVersion": "1.0.5.0"
+            "assemblyVersion": "1.0.6.0",
+            "fileVersion": "1.0.6.0"
           }
         }
       },
-      "Miso.Hook/1.0.5": {
+      "Miso.Hook/1.0.6": {
         "runtime": {
           "Miso.Hook.dll": {
-            "assemblyVersion": "1.0.5.0",
-            "fileVersion": "1.0.5.0"
+            "assemblyVersion": "1.0.6.0",
+            "fileVersion": "1.0.6.0"
           }
         }
       }
@@ -1581,12 +1581,12 @@
       "serviceable": false,
       "sha512": ""
     },
-    "Miso.Core/1.0.5": {
+    "Miso.Core/1.0.6": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "Miso.Hook/1.0.5": {
+    "Miso.Hook/1.0.6": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
