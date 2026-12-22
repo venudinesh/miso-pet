@@ -1,0 +1,22 @@
+# Build output
+bin/
+obj/
+dist/
+Miso_patched/
+
+# Local app copy, decompiled reference, scratch artifacts
+Miso_app/
+re/
+X
+*.rar
+*.zip
+*.7z
+
+# Internal notes and house guide
+AGENTS.md
+ANALYSIS.md
+
+# IDE / user files
+.vs/
+*.user
+*.suo

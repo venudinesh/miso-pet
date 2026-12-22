@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MisoSetup</AssemblyName>
+    <RootNamespace>Miso.Setup</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Version>1.1.0</Version>
+    <Company>bench</Company>
+    <Product>Miso Setup</Product>
+    <AssemblyTitle>Miso Setup</AssemblyTitle>
+    <!-- WFO1000: the designer-serialisation rules do not apply to hand-built
+         controls in a code-only project. Nothing here is opened in the designer. -->
+    <NoWarn>$(NoWarn);WFO1000;WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\shared\Patcher.cs" Link="Patcher.cs" />
+    <EmbeddedResource Include="..\traffic\bin\Release\net10.0-windows\Miso.Traffic.dll" LogicalName="Miso.Traffic.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Miso's own icon, extracted from Miso.exe. Carried in the
+         assembly so the caption bar keeps it even when the single-file host
+         has no icon resource of its own to fall back on. -->
+    <None Remove="app.ico" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+
+</Project>
