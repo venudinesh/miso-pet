@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Win32;
 
 namespace Miso.Setup;
@@ -32,6 +34,60 @@ internal static class Install
         "Microsoft", "Windows", "Start Menu", "Programs", "Startup", ShortcutName + ".lnk");
 
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Miso";
+    private const string PetIdleMarker = "pet-idle-migrated";
+
+    public static string AppSettingsDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Miso");
+
+    public static string AppSettingsPath => Path.Combine(AppSettingsDir, "settings.json");
+
+    /// <summary>
+    /// A profile that already ran an earlier build can carry Miso's stock
+    /// default, "IdleShows": "empty", in settings.json - which beats the
+    /// patched constructor default and leaves the resting island without the
+    /// cat. Flip that old default to "pet" once per machine; the marker keeps
+    /// later reinstalls out of a choice the user made in the meantime.
+    /// </summary>
+    public static void EnsurePetIdleFace(Action<string> log)
+    {
+        string marker = Path.Combine(StateDir, PetIdleMarker);
+        if (File.Exists(marker))
+            return;
+
+        try
+        {
+            string path = AppSettingsPath;
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject root)
+            {
+                string? key = null;
+                foreach (var property in root)
+                {
+                    if (string.Equals(property.Key, "IdleShows", StringComparison.OrdinalIgnoreCase))
+                    {
+                        key = property.Key;
+                        break;
+                    }
+                }
+
+                if (key is not null
+                    && root[key] is JsonValue current
+                    && current.TryGetValue<string>(out string? text)
+                    && string.Equals(text, "empty", StringComparison.OrdinalIgnoreCase))
+                {
+                    root[key] = "pet";
+                    File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                    log("idle face default: empty -> pet");
+                }
+            }
+
+            Directory.CreateDirectory(StateDir);
+            File.WriteAllText(marker, "pet");
+        }
+        catch (Exception ex)
+        {
+            log("could not update the saved idle face default: " + ex.Message);
+        }
+    }
 
     /// <summary>Writes a .lnk through the WScript.Shell COM object.</summary>
     public static void CreateShortcut(string lnkPath, string targetExe, string workingDir, string description)

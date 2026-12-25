@@ -137,6 +137,13 @@ public static class Patcher
         new("Miso", "u.ut", "l",
             [ "SkiaSharp.SKCanvas", "SkiaSharp.SKRect", "u.ux", "System.Single" ],
             PatchKind.PetActionPassThrough, "PetActionPassThrough"),
+        // Fresh profiles have no %APPDATA%\NotchPixel\settings.json, so the
+        // resting island takes its idle-face default from aO's parameterless
+        // constructor. Miso bakes in "empty" (nothing on the island) even though
+        // the pet kind already defaults to "cat"; route that one seed through
+        // the helper to make it "pet", so a first run shows the cat. A saved
+        // settings.json never passes through here, so an explicit choice wins.
+        new("Miso", "a.aO", ".ctor", [ ], PatchKind.DefaultIdleFace, "DefaultIdleFace"),
     ];
 
     /// <summary>Assemblies the spec table touches.</summary>
@@ -464,7 +471,8 @@ public static class Patcher
         PatchKind.TaskbarClickGuard or
         PatchKind.TaskbarTooltipGuard or
         PatchKind.PetPixelColor or
-        PatchKind.PetActionPassThrough;
+        PatchKind.PetActionPassThrough or
+        PatchKind.DefaultIdleFace;
 
     private static void ApplyHook(ModuleDefinition module, MethodDefinition method, PatchSpec spec)
     {
@@ -512,6 +520,9 @@ public static class Patcher
                 break;
             case PatchKind.PetActionPassThrough:
                 PetActionPassThrough(method);
+                break;
+            case PatchKind.DefaultIdleFace:
+                DefaultIdleFaceHook(module, method, hookName);
                 break;
             default:
                 throw new InvalidOperationException($"not a hook kind: {spec.Kind}");
@@ -1006,6 +1017,30 @@ public static class Patcher
         throw new InvalidOperationException("walk-to-sit branch not found");
     }
 
+    private static void DefaultIdleFaceHook(ModuleDefinition module, MethodDefinition method, string hookName)
+    {
+        var body = method.Body ?? throw new InvalidOperationException("method has no body");
+        var store = body.Instructions.FirstOrDefault(i =>
+            i.OpCode == OpCodes.Stfld &&
+            i.Operand is FieldReference fr &&
+            fr.DeclaringType?.FullName == "a.aO" &&
+            fr.Name == "lfa")
+            ?? throw new InvalidOperationException("aO.lfa store not found");
+
+        // The constructor pushes the default string right before storing it.
+        var load = store.Previous
+            ?? throw new InvalidOperationException("aO.lfa default call missing");
+        if (load.OpCode != OpCodes.Call
+            || load.Operand is not MethodReference getter
+            || getter.ReturnType.FullName != "System.String"
+            || getter.Parameters.Count != 0)
+            throw new InvalidOperationException("aO.lfa default is not a string getter call");
+
+        var il = body.GetILProcessor();
+        var hook = HookMethod(module, hookName, module.TypeSystem.String, module.TypeSystem.String);
+        il.InsertAfter(load, il.Create(OpCodes.Call, hook));
+    }
+
     private static void InsertBeforeRetarget(MethodBody body, Instruction target, Instruction[] sequence)
     {
         var il = body.GetILProcessor();
@@ -1221,6 +1256,7 @@ public static class Patcher
         TaskbarTooltipGuard,
         PetPixelColor,
         PetActionPassThrough,
+        DefaultIdleFace,
     }
 
     private sealed record PatchSpec(

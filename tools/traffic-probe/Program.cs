@@ -130,6 +130,13 @@ Check("below floor clamps", TrafficHooks.EffectiveInterval(3.0).ToString("0.###"
 Apply(new TrafficOptions { IntervalMs = 999999 });
 Check("above ceiling clamps", TrafficHooks.EffectiveInterval(3.0).ToString("0.###", CultureInfo.InvariantCulture), "60");
 
+Console.WriteLine("--- idle face default ---");
+Check("fresh empty default becomes pet", TrafficHooks.DefaultIdleFace("empty"), "pet");
+Check("null default becomes pet", TrafficHooks.DefaultIdleFace(null!), "pet");
+Check("pet default stays pet", TrafficHooks.DefaultIdleFace("pet"), "pet");
+Check("saved time passes through", TrafficHooks.DefaultIdleFace("time"), "time");
+Check("saved date passes through", TrafficHooks.DefaultIdleFace("date"), "date");
+
 Console.WriteLine("--- pet palette ---");
 static string Rgba(SKColor c) => $"{c.Red:X2}{c.Green:X2}{c.Blue:X2}{c.Alpha:X2}";
 var baseColor = new SKColor(0xFF, 0xAA, 0x55, 0xF0);

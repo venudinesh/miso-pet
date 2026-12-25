@@ -15,6 +15,14 @@ A patcher and setup wizard for the Miso desktop app (Microsoft Store build
 `%LOCALAPPDATA%\Programs\Miso`, applies the bytecode patches, registers an
 uninstaller, and starts the app.
 
+Additions in 1.1.1:
+
+- **Idle cat on first run** — fresh profiles seed the idle face as `pet`, so
+  the orange tabby appears on the resting pill immediately.
+- **One-time default migration** — earlier profiles carrying the stock
+  `"IdleShows": "empty"` are flipped to `pet` once at install; an explicit
+  choice made later is preserved.
+
 Additions in 1.1.0:
 
 - **Taskbar traffic readout** with visible units (`B/s`, `KB/s`, `MB/s`,

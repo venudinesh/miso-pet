@@ -100,6 +100,8 @@ internal sealed class Installer(Options options, Action<string> log, Action<doub
             progress(0.8);
             log($"patched {report.Applied}/{Patcher.ExpectedPatchCount} methods");
 
+            Install.EnsurePetIdleFace(log);
+
             // Shortcuts.
             if (options.Desktop)
             {

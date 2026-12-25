@@ -438,6 +438,22 @@ public static class TrafficHooks
         canvas.Restore();
     }
 
+    // ------------------------------------------------------------- idle default
+
+    /// <summary>
+    /// Receives the value a fresh settings object seeds for its idle face.
+    /// Miso's constructor default is "empty" (nothing on the resting island);
+    /// map that seed to "pet" so a first launch shows the cat. Values loaded
+    /// from an existing settings.json bypass this and are kept as chosen.
+    /// </summary>
+    public static string DefaultIdleFace(string value)
+    {
+        if (string.IsNullOrEmpty(value)
+            || string.Equals(value, "empty", StringComparison.OrdinalIgnoreCase))
+            return "pet";
+        return value;
+    }
+
     // ------------------------------------------------------------- pet palette
 
     private const int PetCat = 0;

@@ -20,7 +20,7 @@
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Company>bench</Company>
     <Product>Miso Setup</Product>
     <AssemblyTitle>Miso Setup</AssemblyTitle>
